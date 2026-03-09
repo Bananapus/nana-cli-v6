@@ -1,0 +1,21 @@
+{
+    "name": "@bananapus/jb-cli-mcp",
+    "version": "0.0.1",
+    "type": "module",
+    "description": "MCP server for Juicebox V6 CLI",
+    "main": "dist/server.js",
+    "bin": {
+        "jb-mcp": "./dist/server.js"
+    },
+    "scripts": {
+        "build": "tsc",
+        "start": "node dist/server.js"
+    },
+    "dependencies": {
+        "@modelcontextprotocol/sdk": "^1.0.0"
+    },
+    "devDependencies": {
+        "typescript": "^5.3.0",
+        "@types/node": "^20.0.0"
+    }
+}
