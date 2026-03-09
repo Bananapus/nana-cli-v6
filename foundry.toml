@@ -1,0 +1,12 @@
+[profile.default]
+solc = '0.8.26'
+evm_version = 'cancun'
+via_ir = true
+optimizer = false
+libs = ["node_modules", "lib"]
+fs_permissions = [{ access = "read-write", path = "./"}]
+
+[fmt]
+number_underscore = "thousands"
+multiline_func_header = "all"
+wrap_comments = true
