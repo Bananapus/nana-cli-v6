@@ -6,6 +6,7 @@
 @bananapus/suckers-v6/=node_modules/@bananapus/suckers-v6/
 @bananapus/omnichain-deployers-v6/=node_modules/@bananapus/omnichain-deployers-v6/
 @bananapus/ownable-v6/=node_modules/@bananapus/ownable-v6/
+@bananapus/address-registry-v6/=node_modules/@ballkidz/defifa/node_modules/@bananapus/address-registry-v6/
 @rev-net/core-v6/=node_modules/@rev-net/core-v6/
 @croptop/core-v6/=node_modules/@croptop/core-v6/
 @bannynet/core-v6/=node_modules/@bannynet/core-v6/
