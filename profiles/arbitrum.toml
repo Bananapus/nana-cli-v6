@@ -1,0 +1,7 @@
+[network]
+name = "arbitrum"
+chain_id = 42161
+rpc_url = "https://arbitrum.llamarpc.com"
+
+[contracts]
+# Populated from deploy-all-v6 deployment artifacts

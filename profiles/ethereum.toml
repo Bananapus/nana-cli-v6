@@ -1,0 +1,7 @@
+[network]
+name = "ethereum"
+chain_id = 1
+rpc_url = "https://eth.llamarpc.com"
+
+[contracts]
+# Populated from deploy-all-v6 deployment artifacts

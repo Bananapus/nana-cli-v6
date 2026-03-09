@@ -1,0 +1,7 @@
+[network]
+name = "optimism"
+chain_id = 10
+rpc_url = "https://optimism.llamarpc.com"
+
+[contracts]
+# Populated from deploy-all-v6 deployment artifacts

@@ -1,0 +1,7 @@
+[network]
+name = "base"
+chain_id = 8453
+rpc_url = "https://base.llamarpc.com"
+
+[contracts]
+# Populated from deploy-all-v6 deployment artifacts

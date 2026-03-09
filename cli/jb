@@ -1,0 +1,228 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# ── nana-cli-v6 ──
+# Thin dispatcher: maps subcommands to forge scripts.
+# Usage: jb <command> [--flag value ...]
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PROFILES_DIR="$SCRIPT_DIR/profiles"
+
+# ── Defaults ──
+CHAIN="${JB_CHAIN:-ethereum}"
+BROADCAST=""
+RPC_URL=""
+EXTRA_FORGE_ARGS=()
+
+# ── Command → script mapping ──
+resolve_command() {
+    case "$1" in
+        # Core
+        pay)                    echo "core/Pay.s.sol" ;;
+        cashout)                echo "core/CashOut.s.sol" ;;
+        send-payouts)           echo "core/SendPayouts.s.sol" ;;
+        use-allowance)          echo "core/UseAllowance.s.sol" ;;
+        add-to-balance)         echo "core/AddToBalance.s.sol" ;;
+        launch-project)         echo "core/LaunchProject.s.sol" ;;
+        queue-ruleset)          echo "core/QueueRuleset.s.sol" ;;
+        mint-tokens)            echo "core/MintTokens.s.sol" ;;
+        burn-tokens)            echo "core/BurnTokens.s.sol" ;;
+        claim-tokens)           echo "core/ClaimTokens.s.sol" ;;
+        set-splits)             echo "core/SetSplits.s.sol" ;;
+        set-permissions)        echo "core/SetPermissions.s.sol" ;;
+        send-reserved-tokens)   echo "core/SendReservedTokens.s.sol" ;;
+        process-held-fees)      echo "core/ProcessHeldFees.s.sol" ;;
+        # Revnet
+        deploy-revnet)          echo "revnet/DeployRevnet.s.sol" ;;
+        borrow)                 echo "revnet/BorrowFrom.s.sol" ;;
+        repay-loan)             echo "revnet/RepayLoan.s.sol" ;;
+        reallocate-collateral)  echo "revnet/ReallocateCollateral.s.sol" ;;
+        # NFT
+        adjust-tiers)           echo "nft/AdjustTiers.s.sol" ;;
+        mint-reserved-nfts)     echo "nft/MintReserved.s.sol" ;;
+        set-discount-percent)   echo "nft/SetDiscountPercent.s.sol" ;;
+        # Cross-chain
+        prepare-bridge)         echo "cross-chain/Prepare.s.sol" ;;
+        claim-bridge)           echo "cross-chain/Claim.s.sol" ;;
+        deploy-suckers)         echo "cross-chain/DeploySuckers.s.sol" ;;
+        # Defifa
+        launch-game)            echo "defifa/LaunchGame.s.sol" ;;
+        submit-scorecard)       echo "defifa/SubmitScorecard.s.sol" ;;
+        attest-scorecard)       echo "defifa/AttestScorecard.s.sol" ;;
+        # Query
+        query:project)          echo "query/ProjectState.s.sol" ;;
+        query:surplus)          echo "query/Surplus.s.sol" ;;
+        query:balance)          echo "query/TokenBalance.s.sol" ;;
+        query:ruleset)          echo "query/CurrentRuleset.s.sol" ;;
+        *)                      echo "" ;;
+    esac
+}
+
+# ── Flag → env var mapping ──
+resolve_flag() {
+    case "$1" in
+        --project)              echo "PROJECT_ID" ;;
+        --amount)               echo "AMOUNT" ;;
+        --token)                echo "TOKEN" ;;
+        --beneficiary)          echo "BENEFICIARY" ;;
+        --min-tokens)           echo "MIN_TOKENS" ;;
+        --memo)                 echo "MEMO" ;;
+        --metadata)             echo "METADATA" ;;
+        --cash-out-count)       echo "CASH_OUT_COUNT" ;;
+        --min-reclaimed)        echo "MIN_RECLAIMED" ;;
+        --currency)             echo "CURRENCY" ;;
+        --min-tokens-out)       echo "MIN_TOKENS_OUT" ;;
+        --owner)                echo "OWNER" ;;
+        --project-uri)          echo "PROJECT_URI" ;;
+        --config)               echo "CONFIG_PATH" ;;
+        --token-count)          echo "TOKEN_COUNT" ;;
+        --holder)               echo "HOLDER" ;;
+        --ruleset-id)           echo "RULESET_ID" ;;
+        --operator)             echo "OPERATOR" ;;
+        --permission-ids)       echo "PERMISSION_IDS" ;;
+        --count)                echo "COUNT" ;;
+        --revnet-id)            echo "REVNET_ID" ;;
+        --collateral-count)     echo "COLLATERAL_COUNT" ;;
+        --min-borrow-amount)    echo "MIN_BORROW_AMOUNT" ;;
+        --prepaid-fee-percent)  echo "PREPAID_FEE_PERCENT" ;;
+        --loan-id)              echo "LOAN_ID" ;;
+        --max-repay-amount)     echo "MAX_REPAY_AMOUNT" ;;
+        --hook)                 echo "HOOK" ;;
+        --tier-id)              echo "TIER_ID" ;;
+        --discount-percent)     echo "DISCOUNT_PERCENT" ;;
+        --sucker)               echo "SUCKER" ;;
+        --game-id)              echo "GAME_ID" ;;
+        --scorecard-id)         echo "SCORECARD_ID" ;;
+        --governor)             echo "GOVERNOR" ;;
+        --defifa-deployer)      echo "DEFIFA_DEPLOYER" ;;
+        --fee-beneficiary)      echo "FEE_BENEFICIARY" ;;
+        --should-return-fees)   echo "SHOULD_RETURN_FEES" ;;
+        --use-reserved-percent) echo "USE_RESERVED_PERCENT" ;;
+        *)                      echo "" ;;
+    esac
+}
+
+# ── Parse amount suffixes ──
+parse_amount() {
+    local val="$1"
+    case "$val" in
+        *ether) echo $(echo "${val%ether} * 1000000000000000000" | bc) ;;
+        *gwei)  echo $(echo "${val%gwei} * 1000000000" | bc) ;;
+        *e*)    printf "%.0f" "$val" ;;
+        *)      echo "$val" ;;
+    esac
+}
+
+# ── Load profile ──
+load_profile() {
+    local profile_file="$PROFILES_DIR/$CHAIN.toml"
+    if [[ ! -f "$profile_file" ]]; then
+        echo "Error: Unknown chain '$CHAIN'. Available: $(ls "$PROFILES_DIR" | sed 's/.toml//g' | tr '\n' ' ')" >&2
+        exit 1
+    fi
+
+    # Parse TOML [contracts] section and export as env vars
+    local in_contracts=false
+    while IFS= read -r line; do
+        if [[ "$line" =~ ^\[contracts\] ]]; then
+            in_contracts=true
+            continue
+        fi
+        if [[ "$line" =~ ^\[ ]]; then
+            in_contracts=false
+            continue
+        fi
+        if $in_contracts && [[ "$line" =~ ^([A-Z_]+)[[:space:]]*=[[:space:]]*\"(.+)\" ]]; then
+            export "${BASH_REMATCH[1]}=${BASH_REMATCH[2]}"
+        fi
+    done < "$profile_file"
+
+    # Set RPC URL from profile if not overridden
+    if [[ -z "$RPC_URL" ]]; then
+        RPC_URL=$(grep -E '^rpc_url' "$profile_file" | sed 's/.*= *"\(.*\)"/\1/' || true)
+    fi
+}
+
+# ── Usage ──
+usage() {
+    echo "Usage: jb <command> [flags]"
+    echo ""
+    echo "Commands:"
+    echo "  Core:        pay, cashout, send-payouts, use-allowance, add-to-balance"
+    echo "               launch-project, queue-ruleset, mint-tokens, burn-tokens, claim-tokens"
+    echo "               set-splits, set-permissions, send-reserved-tokens, process-held-fees"
+    echo "  Revnet:      deploy-revnet, borrow, repay-loan, reallocate-collateral"
+    echo "  NFT:         adjust-tiers, mint-reserved-nfts, set-discount-percent"
+    echo "  Cross-chain: prepare-bridge, claim-bridge, deploy-suckers"
+    echo "  Defifa:      launch-game, submit-scorecard, attest-scorecard"
+    echo "  Query:       query:project, query:surplus, query:balance, query:ruleset"
+    echo ""
+    echo "Global flags:"
+    echo "  --chain <name>       Network profile (default: ethereum)"
+    echo "  --broadcast          Send transaction (default: dry-run)"
+    echo "  --rpc-url <url>      Override RPC URL"
+    echo "  --private-key <key>  Signing key"
+    echo "  --ledger             Use Ledger hardware wallet"
+    echo "  --trezor             Use Trezor hardware wallet"
+    echo "  --keystore <path>    Use keystore file"
+    exit 0
+}
+
+# ── Main ──
+[[ $# -eq 0 ]] && usage
+
+COMMAND="$1"
+shift
+
+SCRIPT_FILE=$(resolve_command "$COMMAND")
+
+if [[ -z "$SCRIPT_FILE" ]]; then
+    echo "Error: Unknown command '$COMMAND'" >&2
+    echo "Run 'jb' with no args to see available commands." >&2
+    exit 1
+fi
+
+# Parse flags
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --chain)      CHAIN="$2"; shift 2 ;;
+        --broadcast)  BROADCAST="--broadcast"; shift ;;
+        --rpc-url)    RPC_URL="$2"; shift 2 ;;
+        --private-key)  EXTRA_FORGE_ARGS+=("--private-key" "$2"); shift 2 ;;
+        --ledger)       EXTRA_FORGE_ARGS+=("--ledger"); shift ;;
+        --trezor)       EXTRA_FORGE_ARGS+=("--trezor"); shift ;;
+        --keystore)     EXTRA_FORGE_ARGS+=("--keystore" "$2"); shift 2 ;;
+        --help|-h)      usage ;;
+        *)
+            ENV_VAR=$(resolve_flag "$1")
+            if [[ -n "$ENV_VAR" ]]; then
+                VALUE="$2"
+                # Parse amount suffixes for amount-like vars
+                case "$ENV_VAR" in
+                    *AMOUNT*|*COUNT*|MIN_*) VALUE=$(parse_amount "$VALUE") ;;
+                esac
+                export "$ENV_VAR=$VALUE"
+                shift 2
+            else
+                echo "Error: Unknown flag '$1'" >&2
+                exit 1
+            fi
+            ;;
+    esac
+done
+
+# Load profile (sets contract addresses and RPC URL)
+load_profile
+
+# Build forge command
+FORGE_CMD=(
+    forge script
+    "$SCRIPT_DIR/script/$SCRIPT_FILE"
+    --rpc-url "$RPC_URL"
+)
+
+[[ -n "$BROADCAST" ]] && FORGE_CMD+=("--broadcast")
+FORGE_CMD+=("${EXTRA_FORGE_ARGS[@]}")
+
+# Run
+exec "${FORGE_CMD[@]}"

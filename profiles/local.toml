@@ -1,0 +1,19 @@
+[network]
+name = "local"
+chain_id = 31337
+rpc_url = "http://localhost:8545"
+fork_url = "https://eth.llamarpc.com"
+
+[contracts]
+# Populated by deploying on anvil fork
+# JB_DIRECTORY = "0x..."
+# JB_CONTROLLER = "0x..."
+# JB_TERMINAL = "0x..."
+# JB_PERMISSIONS = "0x..."
+# JB_PROJECTS = "0x..."
+# JB_TOKENS = "0x..."
+# JB_SPLITS = "0x..."
+# JB_PRICES = "0x..."
+# JB_RULESETS = "0x..."
+# REV_DEPLOYER = "0x..."
+# REV_LOANS = "0x..."
